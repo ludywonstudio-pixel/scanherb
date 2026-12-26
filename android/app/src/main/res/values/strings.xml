@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ScanHerb</string>
+    <string name="title_activity_main">ScanHerb</string>
+    <string name="package_name">com.ludywonstudio.scanherb</string>
+    <string name="custom_url_scheme">com.ludywonstudio.scanherb</string>
+</resources>

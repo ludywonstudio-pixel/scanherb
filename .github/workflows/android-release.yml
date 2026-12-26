@@ -1,0 +1,47 @@
+name: Android Release (.aab)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+      - run: npm test
+      - name: Build web assets
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_REVENUECAT_PUBLIC_SDK_KEY: ${{ secrets.VITE_REVENUECAT_PUBLIC_SDK_KEY }}
+        run: npm run build:web
+      - run: npx cap sync android
+      - name: Decode upload keystore (if configured)
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/scanherb-upload.jks"
+          echo "SCANHERB_KEYSTORE_PATH=$RUNNER_TEMP/scanherb-upload.jks" >> "$GITHUB_ENV"
+      - name: Build Google Play App Bundle (.aab)
+        working-directory: android
+        env:
+          SCANHERB_KEYSTORE_PASSWORD: ${{ secrets.SCANHERB_KEYSTORE_PASSWORD }}
+          SCANHERB_KEY_ALIAS: ${{ secrets.SCANHERB_KEY_ALIAS }}
+          SCANHERB_KEY_PASSWORD: ${{ secrets.SCANHERB_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scanherb-android-aab
+          path: android/app/build/outputs/bundle/release/*.aab

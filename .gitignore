@@ -20,6 +20,22 @@ dist-ssr
 # Supabase CLI temp files
 supabase/.temp/
 
+# Native mobile builds & signing secrets (NEVER commit)
+*.keystore
+*.jks
+*.aab
+*.apk
+*.ipa
+*.p12
+*.mobileprovision
+android/app/build/
+android/.gradle/
+android/build/
+android/local.properties
+ios/App/Pods/
+ios/App/build/
+.vite-tmp/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
