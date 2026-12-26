@@ -44,10 +44,16 @@ jobs:
       - run: npx cap sync android
 
       - name: Decode upload keystore (if configured)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/scanherb-upload.jks"
-          echo "SCANHERB_KEYSTORE_PATH=$RUNNER_TEMP/scanherb-upload.jks" >> "$GITHUB_ENV"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/scanherb-upload.jks"
+            echo "SCANHERB_KEYSTORE_PATH=$RUNNER_TEMP/scanherb-upload.jks" >> "$GITHUB_ENV"
+            echo "Keystore configured for signed release."
+          else
+            echo "No keystore secret found; building debug APK and unsigned release APK/AAB."
+          fi
 
       - name: Build Android APK and App Bundle (.aab)
         working-directory: android
