@@ -1,0 +1,29 @@
+[
+  {
+    "collection": "health_profiles",
+    "description": "Encrypted user health profiles stored in Firestore",
+    "fields": [
+      {
+        "name": "deviceId",
+        "type": "string",
+        "description": "Unique identifier for the device/user session"
+      },
+      {
+        "name": "encryptedData",
+        "type": "string",
+        "description": "AES encrypted JSON string of the user profile"
+      },
+      {
+        "name": "updatedAt",
+        "type": "timestamp",
+        "description": "When the profile was last updated"
+      }
+    ],
+    "rules": {
+      "read": "true",
+      "create": "true",
+      "update": "true",
+      "delete": "true"
+    }
+  }
+]

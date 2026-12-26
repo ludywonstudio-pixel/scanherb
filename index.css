@@ -1,0 +1,127 @@
+/* ScanHerb Apple HIG Design System Tokens */
+:root {
+  --apple-canvas: #F5F5F7;
+  --apple-surface: #FFFFFF;
+  --apple-ink: #1D1D1F;
+  --apple-secondary: #6E6E73;
+  --apple-tertiary: #86868B;
+  --apple-hairline: rgba(0, 0, 0, 0.08);
+  --brand-green: #1F6F4A;
+  --brand-green-hover: #185A3B;
+  --brand-green-soft: #EAF4EE;
+  --brand-gold: #A67C2E;
+  --brand-gold-soft: #FBF6EB;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+  --font-botanical: "Playfair Display", Georgia, serif;
+}
+
+body {
+  background-color: var(--apple-canvas);
+  color: var(--apple-ink);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-display);
+  letter-spacing: -0.025em;
+}
+
+.botanical-font {
+  font-family: var(--font-botanical);
+}
+
+/* Smooth Apple-like transitions */
+button, input, select, textarea, a {
+  transition: background-color 0.2s cubic-bezier(0.25, 0.1, 0.25, 1),
+              border-color 0.2s cubic-bezier(0.25, 0.1, 0.25, 1),
+              color 0.2s cubic-bezier(0.25, 0.1, 0.25, 1),
+              box-shadow 0.2s cubic-bezier(0.25, 0.1, 0.25, 1),
+              transform 0.15s cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+/* Apple HIG Core Surfaces */
+.apple-glass {
+  background-color: rgba(255, 255, 255, 0.82);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-color: var(--apple-hairline);
+}
+
+.apple-card {
+  background-color: var(--apple-surface);
+  border-radius: 20px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 6px 20px rgba(0, 0, 0, 0.03);
+}
+
+.apple-input {
+  background-color: var(--apple-surface);
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 14px;
+  color: var(--apple-ink);
+  font-size: 15px;
+  outline: none;
+}
+
+.apple-input::placeholder {
+  color: var(--apple-tertiary);
+}
+
+.apple-btn-primary {
+  background-color: var(--brand-green);
+  color: #FFFFFF;
+  border-radius: 14px;
+  font-weight: 600;
+  font-size: 15px;
+  box-shadow: 0 1px 2px rgba(31, 111, 74, 0.18);
+}
+
+.apple-btn-primary:hover:not(:disabled) {
+  background-color: var(--brand-green-hover);
+}
+
+.apple-btn-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.apple-btn-secondary {
+  background-color: var(--brand-green-soft);
+  color: var(--brand-green);
+  border-radius: 14px;
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.apple-btn-secondary:hover:not(:disabled) {
+  background-color: #DDECE3;
+}
+
+.apple-btn-secondary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.apple-segmented {
+  background-color: rgba(118, 118, 128, 0.12);
+  border-radius: 9999px;
+  padding: 3px;
+}
+
+/* Subtle accessible focus rings */
+input:focus, textarea:focus, select:focus {
+  border-color: var(--brand-green) !important;
+  box-shadow: 0 0 0 3px rgba(31, 111, 74, 0.2) !important;
+}
+
+/* Neutralize legacy helper classes cleanly */
+.parchment-texture {
+  background-image: none;
+}
+
+.antique-card,
+.tarjeta-antigua {
+  background-color: transparent;
+  color: var(--apple-ink);
+}

@@ -1,0 +1,12 @@
+{
+  "name": "SCANHERB",
+  "description": "Identifica plantas de forma educativa, consulta referencias académicas reales (PubMed y Kew Gardens), perfiles preventivos de toxicidad y guías culturales de infusiones y preparaciones tradicionales.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
