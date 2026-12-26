@@ -1,664 +1,503 @@
-import OpenAI from 'openai';
-import { PlantAnalysis, UserProfile, AlchemicalSynthesis, Ingredient, BotanicalRecipe, BotanicalMedicalAnalysis } from "../types";
-import { checkCriticalToxicity, checkInteractions } from "./safetyService";
 import {
-  BOTANICAL_CATALOG,
-  findPlantInCatalog,
-  searchCatalogByPurpose,
-  buildFallbackSynthesis,
-  buildFallbackHerbiReply,
-} from "./botanicalCatalog";
+  PlantAnalysis,
+  UserProfile,
+  AlchemicalSynthesis,
+  Ingredient,
+  BotanicalMedicalAnalysis,
+  CapturedPlantPhoto,
+  PlantIdentifyResponse,
+  PlantIdentifyCandidate,
+  ScanQuotaStatus,
+} from '../types';
+import { checkCriticalToxicity, checkInteractions } from './safetyService';
+import {
+  supabase,
+  supabaseUrl,
+  supabaseAnonKey,
+  isSupabaseConfigured,
+  getOrCreateDeviceId,
+} from '../lib/supabase';
 
-// API Configuration
-const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY;
-const DEEPSEEK_BASE_URL = process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com";
-const DEEPSEEK_CHAT_MODEL = process.env.DEEPSEEK_CHAT_MODEL || "deepseek-chat";
-const DEEPSEEK_VISION_MODEL = process.env.DEEPSEEK_VISION_MODEL || DEEPSEEK_CHAT_MODEL;
+export type PlantScanErrorCode =
+  | 'NETWORK_OFFLINE'
+  | 'LOW_CONFIDENCE'
+  | 'NOT_A_PLANT'
+  | 'QUOTA_EXCEEDED'
+  | 'BACKEND_UNCONFIGURED'
+  | 'UPSTREAM_ERROR';
 
-const isKeyValid = (key?: string) => {
-  if (!key || key.trim() === '') return false;
-  const k = key.toLowerCase();
-  if (k.includes('****') || k.includes('your_key') || k === 'missing_key' || k === 'undefined' || k === 'null') return false;
-  return true;
-};
+export class PlantScanError extends Error {
+  code: PlantScanErrorCode;
+  quota?: ScanQuotaStatus | null;
+  candidates?: PlantIdentifyCandidate[];
+  topScore?: number;
 
-const openai = isKeyValid(DEEPSEEK_API_KEY) 
-  ? new OpenAI({
-      apiKey: DEEPSEEK_API_KEY,
-      baseURL: DEEPSEEK_BASE_URL,
-      dangerouslyAllowBrowser: true 
-    })
-  : null;
-
-async function getChatCompletion(options: {
-  messages: any[];
-  response_format?: { type: "json_object" };
-  model?: string;
-  isVision?: boolean;
-}) {
-  const { messages, response_format, model, isVision } = options;
-
-  try {
-    const response = await fetch("/api/ai/chat-completion", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(options),
-    });
-
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      throw new Error(errData.error || `HTTP error ${response.status}`);
-    }
-
-    const data = await response.json();
-    let text = data.text || '';
-
-    if (response_format?.type === 'json_object' && text) {
-      const startChars = ['{', '['];
-      const endChars = ['}', ']'];
-      
-      let firstIndex = -1;
-      let lastIndex = -1;
-      let charType = -1;
-
-      for (let i = 0; i < startChars.length; i++) {
-        const idx = text.indexOf(startChars[i]);
-        if (idx !== -1 && (firstIndex === -1 || idx < firstIndex)) {
-          firstIndex = idx;
-          charType = i;
-        }
-      }
-
-      if (firstIndex !== -1) {
-        lastIndex = text.lastIndexOf(endChars[charType]);
-        if (lastIndex !== -1) {
-          text = text.slice(firstIndex, lastIndex + 1);
-        }
-      }
-    }
-
-    return text;
-  } catch (error: any) {
-    console.error("Client-side getChatCompletion Error:", error);
-    
-    if (openai) {
-      try {
-        const response = await openai.chat.completions.create({
-          model: isVision ? DEEPSEEK_VISION_MODEL : (model || DEEPSEEK_CHAT_MODEL),
-          messages,
-          response_format
-        });
-        return response?.choices?.[0]?.message?.content;
-      } catch (deepseekError: any) {
-        console.warn("DeepSeek fallback also failed:", deepseekError);
-      }
-    }
-    throw new Error(`Error en el Codex Alquímico: ${error.message}`);
+  constructor(
+    code: PlantScanErrorCode,
+    message: string,
+    extra?: {
+      quota?: ScanQuotaStatus | null;
+      candidates?: PlantIdentifyCandidate[];
+      topScore?: number;
+    },
+  ) {
+    super(message);
+    this.name = 'PlantScanError';
+    this.code = code;
+    this.quota = extra?.quota ?? null;
+    this.candidates = extra?.candidates;
+    this.topScore = extra?.topScore;
   }
 }
 
 const COMPLIANCE_DISCLAIMER =
   'Nota: Esta información y preparación tienen fines puramente educativos, culturales y de bienestar general; no constituyen consejo médico, diagnóstico ni tratamiento profesional.';
 
-const getSystemInstruction = (locationContext?: string, profile?: UserProfile, language: string = 'es') => {
-  const safeInterests = profile?.interests?.length
-    ? profile.interests.join(', ')
-    : (profile?.wellbeingGoals?.length ? profile.wellbeingGoals.join(', ') : 'Botánica general e infusiones');
-
-  const profileContext = profile ? `
-PREFERENCIAS BOTÁNICAS DEL USUARIO:
-- Nombre: ${profile.name}
-- Intereses botánicos: ${safeInterests}.` : '';
-
-  const toneContext = profile?.herbiTone === 'scientific'
-    ? 'Tu tono es DESCRIPTIVO Y ACADÉMICO: Prioriza nombres latinos, compuestos fitoquímicos documentados y referencias públicas (PubMed, Kew Gardens).'
-    : profile?.herbiTone === 'ancestral'
-    ? 'Tu tono es CULTURAL E HISTÓRICO: Prioriza el patrimonio etnobotánico y usos tradicionales documentados.'
-    : 'Tu tono es CÁLIDO Y EDUCATIVO: Prioriza el bienestar general, la curiosidad botánica y el lenguaje responsable.';
-
-  return `Eres Herbi, el asistente educativo de inteligencia botánica de ScanHerb.
-${toneContext}
-${profileContext}
-${locationContext ? `Ubicación aproximada del usuario: ${locationContext}` : ''}
-
-REGLAS OBLIGATORIAS DE CUMPLIMIENTO LEGAL (INQUEBRANTABLES):
-1. Nunca diagnostiques enfermedades ni prometas curar, prevenir o aliviar síntomas médicos específicos (ni dolor de cabeza, ni estreñimiento, ni insomnio, ni ansiedad). Prohibido usar lenguaje absoluto ("garantiza", "cura", "elimina el dolor", "100% seguro").
-2. Usa siempre lenguaje descriptivo y de atribución tradicional ("se ha utilizado tradicionalmente en...", "asociada en la herbolaria con el confort...", "estudios en PubMed exploran su compuesto X..."). En referencias científicas, cita únicamente compuestos documentados (ej. apigenina) y literatura académica (PubMed, Kew Gardens), sin afirmar que trata enfermedades.
-3. Nunca calcules dosis basadas en peso, edad o condiciones médicas, ni digas que una planta es "compatible" o "segura" con medicamentos. Recuerda siempre consultar a un profesional de la salud antes de combinar plantas con medicamentos.
-4. Cuando describas una preparación tradicional (té, infusión, oleato), usa estrictamente este formato de 3 partes:
-   - Encabezado e ingredientes (cantidades estándar de cocina/infusión).
-   - Paso a paso neutro (reunir, infusionar, reposar, colar).
-   - Nota legal: "${COMPLIANCE_DISCLAIMER}"
-5. Si el usuario pregunta por bebés, niños pequeños, embarazo, lactancia o uso en los ojos, responde advirtiendo que no se recomienda la automedicación ni preparaciones caseras sin supervisión médica profesional.
-6. NO ALUCINES: Si no estás seguro de la identificación, disminuye el 'confidenceValue' y advierte explícitamente que nunca se debe ingerir ni aplicar una planta silvestre sin la verificación de un experto calificado.
-7. FUENTES: Prioriza enlaces reales a PubMed y Kew Gardens (POWO).
-
-LANGUAGE RULE:
-You MUST provide the entire JSON output (properties, descriptions, texts, notes, warnings, values etc.) strictly translated into the language corresponding to this code: ${language}. However, preserve the exact JSON KEYS as requested in English.`;
+const resolveEffectivePlanTier = (
+  profile?: UserProfile,
+): 'free' | 'pro_monthly' | 'pro_annual' | 'pro_family' | 'founder' => {
+  if (!profile) return 'free';
+  if (
+    profile.planTier === 'pro_monthly' ||
+    profile.planTier === 'pro_annual' ||
+    profile.planTier === 'pro_family' ||
+    profile.planTier === 'founder'
+  ) {
+    return profile.planTier;
+  }
+  return profile.subscriptionStatus === 'premium' ? 'pro_monthly' : 'free';
 };
 
-export const analyzePlantImage = async (base64Image: string, locationContext?: string, profile?: UserProfile, language: string = 'es'): Promise<PlantAnalysis> => {
+const getAuthHeaders = async (): Promise<Record<string, string>> => {
+  const headers: Record<string, string> = {
+    apikey: supabaseAnonKey,
+  };
   try {
-    const content = await getChatCompletion({
-      isVision: true,
-      messages: [
-        { role: "system", content: getSystemInstruction(locationContext, profile, language) },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: `Identifica esta planta y devuelve un objeto JSON que siga estrictamente esta estructura:
-{
-  "scientificName": "string",
-  "commonName": "string",
-  "family": "string",
-  "description": "string",
-  "properties": ["string"],
-  "ethnobotanicalProperties": ["string"],
-  "ethnobotanicalDetails": [{ 
-    "property": "string", 
-    "levelOfEvidence": "Científico"|"Tradicional", 
-    "levelOfEvidenceExplanation": "Explicación natural",
-    "description": "Explicación de uso etnobotánico", 
-    "sideEffects": ["string"], 
-    "preparationTutorial": { "ingredients": ["string"], "tools": ["string"], "steps": [{ "step": number, "instruction": "string" }], "timeEstimate": "string" } 
-  }],
-  "traditionalUses": ["string"],
-  "culinaryUses": ["string"],
-  "precautions": ["string"],
-  "sideEffects": ["string"],
-  "toxicity": "Baja" | "Moderada" | "Alta" | "Extrema",
-  "safetyFlags": { "pregnancySafe": boolean, "lactationSafe": boolean, "childrenSafe": boolean, "interactionAlert": boolean },
-  "regionalConfidence": { "inRegion": boolean, "commonality": "string", "matchScore": number },
-  "safetyVerification": { "isVerified": boolean, "databaseMatch": "string", "confidenceValue": number },
-  "statusAnalysis": { "isHealthy": boolean, "status": "string", "issues": ["string"], "recommendation": "string" },
-  "scientificEvidence": "string",
-  "scientificLinks": [{ "source": "string", "url": "string", "pubmedId": "string" }],
-  "infusionGuides": [{ 
-    "part": "Hoja"|"Flor"|"Raíz"|"Corteza", 
-    "ratio": "string", 
-    "householdMeasurement": "string", 
-    "time": "string", 
-    "temperature": "string", 
-    "method": "Infusión"|"Decocción", 
-    "detailedInstructions": "string", 
-    "pharmacologyNote": "string", 
-    "prosAndCons": "string",
-    "personalizedDosage": "Proporción tradicional general de cocina/infusión (no dosis médica)"
-  }],
-  "activePrinciples": [{ "name": "string", "percentage": number }],
-  "masterPreparations": [
-    { 
-      "title": "string", 
-      "subtitle": "string", 
-      "description": "string", 
-      "criticalNote": "string", 
-      "iconType": "hydroalcoholic", 
-      "equipmentNeeded": ["string"], 
-      "materials": ["string"],
-      "ingredients": ["string"],
-      "macerationDuration": "string", 
-      "expectedYield": "string", 
-      "fullStepByStep": ["string"], 
-      "intendedUse": "Propósito de bienestar",
-      "tips": ["string"]
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    headers.Authorization = `Bearer ${token || supabaseAnonKey}`;
+  } catch {
+    headers.Authorization = `Bearer ${supabaseAnonKey}`;
+  }
+  return headers;
+};
+
+const ensureBackendReady = () => {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new PlantScanError(
+      'NETWORK_OFFLINE',
+      'No tienes conexión a internet. Conéctate para identificar plantas con Pl@ntNet y Gemini.',
+    );
+  }
+  if (!isSupabaseConfigured) {
+    throw new PlantScanError(
+      'BACKEND_UNCONFIGURED',
+      'El servicio de identificación aún no está vinculado a Supabase (faltan VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en el build).',
+    );
+  }
+};
+
+const applyLocalSafetyGuards = (
+  analysis: PlantAnalysis,
+  profile?: UserProfile,
+): PlantAnalysis => {
+  const safe: PlantAnalysis = {
+    ...analysis,
+    precautions: [...(analysis.precautions || [])],
+  };
+
+  const criticalToxic = checkCriticalToxicity(safe.scientificName);
+  if (criticalToxic) {
+    safe.toxicity = criticalToxic.toxicityLevel;
+    safe.precautions = [
+      ...safe.precautions,
+      `ALERTA CRÍTICA: ${criticalToxic.reason}`,
+    ];
+    safe.safetyFlags = {
+      pregnancySafe: false,
+      lactationSafe: false,
+      childrenSafe: false,
+    };
+    safe.infusionGuides = [];
+    safe.masterPreparations = [];
+    safe.natureStatus = {
+      isEdible: false,
+      isMedicinal: false,
+      isToxic: true,
+      usageNote: criticalToxic.reason,
+    };
+  }
+
+  if (profile?.medications && profile.medications.length > 0) {
+    const interactions = checkInteractions(profile.medications, safe.commonName);
+    if (interactions.length > 0) {
+      safe.precautions = [...safe.precautions, ...interactions];
     }
-  ],
-  "natureStatus": {
-    "isEdible": boolean,
-    "isMedicinal": boolean,
-    "isToxic": boolean,
-    "usageNote": "string"
-  },
-  "traditionalDetails": [{ 
-    "use": "string", 
-    "history": "string", 
-    "preparation": "string", 
-    "caution": "string", 
-    "modernTutorial": { "ingredients": ["string"], "tools": ["string"], "steps": [{ "step": number, "instruction": "string" }], "timeEstimate": "string" } 
-  }],
-  "detailedUsage": {
-    "historical": [{ "title": "string", "description": "string", "tutorialSteps": ["string"] }, { "title": "string", "description": "string", "tutorialSteps": ["string"] }, { "title": "string", "description": "string", "tutorialSteps": ["string"] }],
-    "scientific": [{ "title": "string", "description": "string", "tutorialSteps": ["string"] }, { "title": "string", "description": "string", "tutorialSteps": ["string"] }, { "title": "string", "description": "string", "tutorialSteps": ["string"] }],
-    "botanicalAdults": [{ "title": "string", "description": "string", "tutorialSteps": ["string"] }, { "title": "string", "description": "string", "tutorialSteps": ["string"] }, { "title": "string", "description": "string", "tutorialSteps": ["string"] }],
-    "botanicalChildren": [{ "title": "string", "description": "string", "tutorialSteps": ["string"] }, { "title": "string", "description": "string", "tutorialSteps": ["string"] }, { "title": "string", "description": "string", "tutorialSteps": ["string"] }]
-  },
-  "historicalIndications": ["string"],
-  "clinicalData": {
-    "pharmacodynamics": "string",
-    "pharmacokinetics": "string",
-    "clinicalTrialsSummary": "string",
-    "contraindicationsDetailed": "string",
-    "dosageByBodyWeight": "string",
-    "ethnobotanicalValue": "string",
-    "alternativeApplications": [
-      {
-        "title": "string",
-        "category": "string",
-        "description": "string",
-        "ingredients": ["string"],
-        "steps": ["string"],
-        "edibleStatus": "Comestible"
-      }
-    ]
-  },
-  "harvestSeason": { "months": ["string"], "bestTimeOfDay": "string", "instructions": "string" },
-  "regulatoryData": {
-    "phEurMoisture": number, 
-    "phEurAshes": number, 
-    "phEurForeignMatter": number, 
-    "derRatio": number, 
-    "extractDoseMg": number
-  },
-  "isExpertVerified": boolean
-}` },
-            {
-              type: "image_url",
-              image_url: {
-                url: `data:image/jpeg;base64,${base64Image}`,
-              },
-            },
-          ] as any,
-        },
-      ],
-      response_format: { type: "json_object" }
+  }
+
+  return safe;
+};
+
+const callBotanicalAi = async <T = any>(
+  payload: Record<string, any>,
+  profile?: UserProfile,
+): Promise<T> => {
+  ensureBackendReady();
+  const headers = await getAuthHeaders();
+
+  let response: Response;
+  try {
+    response = await fetch(`${supabaseUrl}/functions/v1/botanical-ai`, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        ...payload,
+        deviceId: getOrCreateDeviceId(),
+        planTier: resolveEffectivePlanTier(profile),
+      }),
     });
+  } catch (networkErr: any) {
+    throw new PlantScanError(
+      'NETWORK_OFFLINE',
+      'No se pudo contactar con el servidor de ScanHerb. Revisa tu conexión.',
+    );
+  }
 
-    if (!content) throw new Error("No hay respuesta de los servicios de IA");
-    const analysis = JSON.parse(content) as PlantAnalysis;
+  const data = await response.json().catch(() => ({}));
 
-    const criticalToxic = checkCriticalToxicity(analysis.scientificName);
-    if (criticalToxic) {
-      analysis.toxicity = criticalToxic.toxicityLevel;
-      analysis.precautions = [...(analysis.precautions || []), `ALERTA CRÍTICA: ${criticalToxic.reason}`];
-      analysis.safetyFlags = { pregnancySafe: false, lactationSafe: false, childrenSafe: false };
-    }
+  if (!response.ok) {
+    const code: PlantScanErrorCode =
+      response.status === 503 || data?.code === 'BACKEND_UNCONFIGURED'
+        ? 'BACKEND_UNCONFIGURED'
+        : response.status === 429 || data?.code === 'QUOTA_EXCEEDED'
+          ? 'QUOTA_EXCEEDED'
+          : 'UPSTREAM_ERROR';
 
-    if (profile?.medications && profile.medications.length > 0) {
-      const interactions = checkInteractions(profile.medications, analysis.commonName);
-      if (interactions.length > 0) {
-        analysis.precautions = [...(analysis.precautions || []), ...interactions];
-      }
-    }
+    throw new PlantScanError(
+      code,
+      data?.message || data?.error || `Error del servidor (${response.status}).`,
+      { quota: data?.quota ?? null },
+    );
+  }
 
-    return analysis;
-  } catch (error) {
-    console.warn("Using local botanical catalog fallback for image analysis:", error);
-    return { ...BOTANICAL_CATALOG[0] };
+  return data as T;
+};
+
+const base64ToJpegBlob = (base64Image: string): Blob => {
+  const clean = base64Image.includes(',') ? base64Image.split(',')[1] : base64Image;
+  const binary = atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: 'image/jpeg' });
+};
+
+/**
+ * Primary production scanner: sends 1–5 tagged organ photos via multipart/form-data
+ * to Supabase Edge Function `identify-plant` (Pl@ntNet -> Cache -> Gemini 2.5 Flash).
+ * Never returns mock/fallback plants on error.
+ */
+export const identifyPlantMultiOrgan = async (
+  photos: CapturedPlantPhoto[],
+  options: {
+    locationContext?: string;
+    profile?: UserProfile;
+    language?: string;
+  } = {},
+): Promise<PlantIdentifyResponse> => {
+  if (!photos || photos.length === 0) {
+    throw new PlantScanError(
+      'NOT_A_PLANT',
+      'Captura o selecciona al menos una fotografía clara de la planta.',
+    );
+  }
+
+  ensureBackendReady();
+  const headers = await getAuthHeaders();
+  const lang = options.language?.toLowerCase().startsWith('en') ? 'en' : 'es';
+
+  const formData = new FormData();
+  photos.slice(0, 5).forEach((photo, idx) => {
+    const ext = photo.blob.type === 'image/png' ? 'png' : 'jpg';
+    formData.append('images', photo.blob, `organ-${photo.organ}-${idx + 1}.${ext}`);
+    formData.append('organs', photo.organ || 'auto');
+  });
+  formData.append('lang', lang);
+  formData.append('device_id', getOrCreateDeviceId());
+  formData.append('plan_tier', resolveEffectivePlanTier(options.profile));
+  if (options.locationContext) {
+    formData.append('location', options.locationContext);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${supabaseUrl}/functions/v1/identify-plant`, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+  } catch {
+    throw new PlantScanError(
+      'NETWORK_OFFLINE',
+      'Sin conexión con el servidor botánico. Verifica tu acceso a internet e inténtalo de nuevo.',
+    );
+  }
+
+  const data = (await response.json().catch(() => ({}))) as PlantIdentifyResponse;
+
+  if (response.status === 429 || data?.code === 'QUOTA_EXCEEDED' || data?.status === 'quota_exceeded') {
+    throw new PlantScanError(
+      'QUOTA_EXCEEDED',
+      data?.message ||
+        'Alcanzaste tus 3 escaneos gratis de hoy. Pásate a ScanHerb Pro o Founder para escaneos ilimitados.',
+      { quota: data?.quota ?? null },
+    );
+  }
+
+  if (response.status === 503 || data?.code === 'BACKEND_UNCONFIGURED') {
+    throw new PlantScanError(
+      'BACKEND_UNCONFIGURED',
+      data?.message || 'Faltan los secretos PLANTNET_API_KEY / GEMINI_API_KEY en Supabase.',
+    );
+  }
+
+  if (!response.ok) {
+    throw new PlantScanError(
+      'UPSTREAM_ERROR',
+      data?.message || `Error al identificar la planta (HTTP ${response.status}).`,
+      { quota: data?.quota ?? null },
+    );
+  }
+
+  if (data.status === 'identified' && data.analysis) {
+    return {
+      ...data,
+      analysis: applyLocalSafetyGuards(data.analysis, options.profile),
+    };
+  }
+
+  return data;
+};
+
+/**
+ * Legacy single-image adapter retained for compatibility; routes directly through
+ * `identifyPlantMultiOrgan` with zero mock fallbacks.
+ */
+export const analyzePlantImage = async (
+  base64Image: string,
+  locationContext?: string,
+  profile?: UserProfile,
+  language: string = 'es',
+): Promise<PlantAnalysis> => {
+  const blob = base64ToJpegBlob(base64Image);
+  const res = await identifyPlantMultiOrgan(
+    [
+      {
+        id: 'single-capture',
+        organ: 'auto',
+        previewUrl: '',
+        blob,
+      },
+    ],
+    { locationContext, profile, language },
+  );
+
+  if (res.status === 'identified' && res.analysis) {
+    return res.analysis;
+  }
+
+  if (res.status === 'not_a_plant') {
+    throw new PlantScanError(
+      'NOT_A_PLANT',
+      res.message || 'No se detectó una planta reconocible en la imagen.',
+      { quota: res.quota ?? null },
+    );
+  }
+
+  throw new PlantScanError(
+    'LOW_CONFIDENCE',
+    res.message || 'La certeza de la identificación fue insuficiente. Añade otra vista (hoja o flor).',
+    {
+      quota: res.quota ?? null,
+      candidates: res.candidates,
+      topScore: res.topScore,
+    },
+  );
+};
+
+export const fetchScanQuota = async (
+  profile?: UserProfile,
+): Promise<ScanQuotaStatus | null> => {
+  if (!isSupabaseConfigured) return null;
+  try {
+    const data = await callBotanicalAi<{ quota: ScanQuotaStatus }>(
+      { action: 'quota_status' },
+      profile,
+    );
+    return data?.quota ?? null;
+  } catch {
+    return null;
   }
 };
 
 export interface PlantNameSearchResult {
   isAmbiguous: boolean;
   analysis?: PlantAnalysis;
-  candidates?: Array<{
-    scientificName: string;
-    commonName: string;
-    description: string;
-  }>;
+  candidates?: PlantIdentifyCandidate[];
 }
 
-export const analyzePlantByName = async (plantName: string, locationContext?: string, profile?: UserProfile, language: string = 'es'): Promise<PlantNameSearchResult> => {
-  try {
-    const content = await getChatCompletion({
-      messages: [
-        { 
-          role: "system", 
-          content: `${getSystemInstruction(locationContext, profile, language)}\n\nTAREA ESPECÍFICA: Analiza plantas por nombre. Si el nombre es ambiguo (ej: 'Menta'), marca 'isAmbiguous: true' y devuelve 'candidates'. Si es específico, devuelve 'analysis'.` 
-        },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: `Analiza "${plantName}". Devuelve JSON con esta estructura:
-{
-  "isAmbiguous": boolean,
-  "analysis": {
-    "scientificName": "string",
-    "commonName": "string",
-    "family": "string",
-    "description": "string",
-    "properties": ["string"],
-    "ethnobotanicalProperties": ["string"],
-    "ethnobotanicalDetails": [{ 
-      "property": "string", 
-      "levelOfEvidence": "Científico"|"Tradicional", 
-      "levelOfEvidenceExplanation": "string",
-      "description": "string", 
-      "sideEffects": ["string"], 
-      "preparationTutorial": { "ingredients": ["string"], "tools": ["string"], "steps": [{ "step": number, "instruction": "string" }], "timeEstimate": "string" } 
-    }],
-    "traditionalUses": ["string"],
-    "traditionalDetails": [{ "use": string, "history": string, "preparation": string, "caution": string }],
-    "culinaryUses": ["string"],
-    "precautions": ["string"],
-    "sideEffects": ["string"],
-    "toxicity": "Baja" | "Moderada" | "Alta" | "Extrema",
-    "safetyFlags": { "pregnancySafe": boolean, "lactationSafe": boolean, "childrenSafe": boolean, "interactionAlert": boolean },
-    "regionalConfidence": { "inRegion": boolean, "commonality": "string", "matchScore": number },
-    "safetyVerification": { "isVerified": boolean, "databaseMatch": "string", "confidenceValue": number },
-    "scientificEvidence": "string",
-    "scientificLinks": [{ "source": "string", "url": "string" }],
-    "infusionGuides": [{ 
-      "part": "Hoja"|"Flor"|"Raíz"|"Corteza", 
-      "ratio": "string", 
-      "householdMeasurement": "string", 
-      "time": "string", 
-      "temperature": "string", 
-      "method": "Infusión"|"Decocción", 
-      "detailedInstructions": "string", 
-      "pharmacologyNote": "string", 
-      "prosAndCons": "string"
-    }],
-    "activePrinciples": [{ "name": "string", "percentage": number }],
-    "masterPreparations": [
-      { 
-        "title": "string", 
-        "subtitle": "string", 
-        "description": "string", 
-        "criticalNote": "string", 
-        "iconType": "hydroalcoholic", 
-        "equipmentNeeded": ["string"], 
-        "macerationDuration": "string", 
-        "expectedYield": "string", 
-        "fullStepByStep": ["string"], 
-        "intendedUse": "string"
-      }
-    ],
-    "natureStatus": { "isEdible": boolean, "isMedicinal": boolean, "isToxic": boolean, "usageNote": "string" },
-    "detailedUsage": {
-      "historical": [
-        { "title": "Infusión Tradicional en la Cultura", "description": "Cómo diversas culturas preparaban esta especie como bebida aromática tradicional.", "tutorialSteps": ["Reunir material vegetal seco e identificado...", "Verter agua caliente y reposar...", "Colar antes de servir. Nota: referencia cultural, no consejo médico."] },
-        { "title": "Uso en Aromaterapia Histórica", "description": "Referencias documentadas sobre su aroma en tradiciones populares.", "tutorialSteps": ["Preparar material seco...", "Usar en saquitos o infusión ambiental...", "Nota: referencia educativa general."] },
-        { "title": "Presencia en la Herbolaria Clásica", "description": "Menciones históricas en compendios botánicos antiguos.", "tutorialSteps": ["Documentación histórica...", "Registro taxonómico...", "Nota: fines puramente educativos."] }
-      ],
-      "scientific": [
-        { "title": "Compuestos Fitoquímicos Documentados", "description": "Literatura académica (PubMed) describe los compuestos naturales presentes en esta especie.", "tutorialSteps": ["Identificación de compuestos principales...", "Revisión bibliográfica en PubMed...", "Clasificación botánica en Kew Gardens..."] },
-        { "title": "Estudios Exploratorios en Literatura", "description": "Publicaciones académicas exploran sus características químicas sin afirmar tratamiento de enfermedades.", "tutorialSteps": ["Consulta de literatura revisada por pares...", "Nota: evidencia exploratoria, no consejo médico..."] },
-        { "title": "Consideraciones de Seguridad y Precaución", "description": "Advertencias documentadas sobre alergias y posibles interacciones.", "tutorialSteps": ["Revisar toxicidad documentada...", "Consultar siempre a un profesional antes de combinar plantas con medicamentos..."] }
-      ],
-      "botanicalAdults": [
-        { "title": "Infusión Tradicional de Cocina", "description": "Guía general de preparación estándar de infusión.", "tutorialSteps": ["Ingredientes: 1 cucharadita seca por taza (200ml)...", "Infusionar 5-7 min tapado y colar...", "Nota: referencia tradicional, no dosis médica."] },
-        { "title": "Uso Aromático General", "description": "Referencia cultural para disfrutar su aroma.", "tutorialSteps": ["Colocar en recipiente limpio...", "Infusionar con agua caliente...", "Ventilar el ambiente y suspender ante molestia."] },
-        { "title": "Uso Culinario Tradicional", "description": "Aplicación habitual en gastronomía cuando la especie es comestible.", "tutorialSteps": ["Verificar especie con experto...", "Integrar en cantidades culinarias...", "Nota: fines educativos y culturales."] }
-      ],
-      "botanicalChildren": [
-        { "title": "Advertencia para Infantes y Embarazo", "description": "No se recomienda la automedicación ni preparaciones caseras para bebés, niños pequeños, embarazo, lactancia o uso ocular sin supervisión médica profesional.", "tutorialSteps": ["Consultar siempre al pediatra o profesional de la salud.", "No realizar preparaciones caseras para bebés o los ojos."] }
-      ]
-    },
-    "regulatoryData": {
-      "phEurMoisture": number, 
-      "phEurAshes": number, 
-      "phEurForeignMatter": number, 
-      "derRatio": number, 
-      "extractDoseMg": number
-    }
-  },
-  "candidates": [ { "scientificName": string, "commonName": string, "description": string } ]
-}
-Nota: El campo "analysis" es NULO si "isAmbiguous" es true. El campo "candidates" es NULO si "isAmbiguous" es false.` }
-          ]
-        },
-      ],
-      response_format: { type: "json_object" }
-    });
-
-    if (!content) throw new Error("No hay respuesta de los servicios de IA");
-    const result = JSON.parse(content);
-
-    if (result.analysis) {
-      const analysis = result.analysis as PlantAnalysis;
-      const criticalToxic = checkCriticalToxicity(analysis.scientificName);
-      if (criticalToxic) {
-        analysis.toxicity = criticalToxic.toxicityLevel;
-        analysis.precautions = [...(analysis.precautions || []), `ALERTA CRÍTICA: ${criticalToxic.reason}`];
-        analysis.safetyFlags = { pregnancySafe: false, lactationSafe: false, childrenSafe: false };
-      }
-
-      if (profile?.medications && profile.medications.length > 0) {
-        const interactions = checkInteractions(profile.medications, analysis.commonName);
-        if (interactions.length > 0) {
-          analysis.precautions = [...(analysis.precautions || []), ...interactions];
-        }
-      }
-      result.analysis = analysis;
-    }
-
-    return result as PlantNameSearchResult;
-  } catch (error) {
-    console.warn("Using local botanical catalog fallback for name search:", error);
-    const match = findPlantInCatalog(plantName);
-    if (match) {
-      return { isAmbiguous: false, analysis: { ...match } };
-    }
-    return {
-      isAmbiguous: true,
-      candidates: BOTANICAL_CATALOG.filter((p) => p.toxicity !== 'Extrema').slice(0, 4).map((p) => ({
-        scientificName: p.scientificName,
-        commonName: p.commonName,
-        description: p.description,
-      })),
-    };
-  }
-};
-
-export const searchPlantsBySymptom = async (symptom: string, locationContext?: string, profile?: UserProfile, language: string = 'es'): Promise<PlantAnalysis[]> => {
-  const locationPrompt = locationContext ? `Ubicación: ${locationContext}.` : '';
-  const safetyPrompt = profile ? `Restricciones: ${profile.medications.join(', ')}.` : '';
-  
-  try {
-    const content = await getChatCompletion({
-      messages: [
-        { role: "system", content: getSystemInstruction(locationContext, profile, language) },
-        { 
-          role: "user", 
-          content: `${locationPrompt}
-          TAREA: Sugiere 3 plantas asociadas tradicionalmente en la literatura botánica y cultural con el interés en: "${symptom}".
-          Usa exclusivamente lenguaje descriptivo y de atribución tradicional ("se asocia tradicionalmente con..."), sin afirmar que trata ni alivia enfermedades.
-          Devuelve un JSON con clave "plants" conteniendo un array de objetos PlantAnalysis.`
-        }
-      ],
-      response_format: { type: "json_object" }
-    });
-
-    try {
-      const data = JSON.parse(content || '{"plants": []}');
-      const plants = data.plants || [] as PlantAnalysis[];
-
-      return plants.map((p: PlantAnalysis) => {
-        const criticalToxic = checkCriticalToxicity(p.scientificName);
-        if (criticalToxic) {
-          p.toxicity = criticalToxic.toxicityLevel;
-          p.precautions = [...(p.precautions || []), `ALERTA CRÍTICA: ${criticalToxic.reason}`];
-          p.safetyFlags = { pregnancySafe: false, lactationSafe: false, childrenSafe: false };
-        }
-        if (profile?.medications) {
-          const interactions = checkInteractions(profile.medications, p.commonName);
-          if (interactions.length > 0) {
-            p.precautions = [...(p.precautions || []), ...interactions];
-          }
-        }
-        return p;
-      });
-    } catch (e) {
-      console.error("Failed to parse search results:", content);
-      return [];
-    }
-  } catch (error) {
-    console.warn("Using local botanical catalog fallback for purpose search:", error);
-    return searchCatalogByPurpose(symptom);
-  }
-};
-
-export const getHerbiAdvice = async (history: any[], profile: UserProfile, locationContext?: string, language: string = 'es'): Promise<string> => {
-  try {
-    const content = await getChatCompletion({
-      messages: [
-        { role: "system", content: getSystemInstruction(locationContext, profile, language) },
-        { 
-          role: "user", 
-          content: `Genera un consejo proactivo corto sobre bienestar natural e historia botánica. Asegurate de responder en el idioma: ${language}`
-        }
-      ]
-    });
-    const disclaimer = `\n\n*${COMPLIANCE_DISCLAIMER}*`;
-    return (content || "Hoy es un buen día para observar la naturaleza.") + disclaimer;
-  } catch (error) {
-    console.warn("Using local fallback for Herbi advice:", error);
-    return `Hoy puedes explorar el perfil aromático de la **Lavanda** (*Lavandula angustifolia*) o la **Manzanilla** (*Matricaria chamomilla*) y descubrir sus referencias públicas en PubMed y Kew Gardens.\n\n*${COMPLIANCE_DISCLAIMER}*`;
-  }
-};
-
-export const getEndemicPlants = async (location: string, profile: UserProfile, language: string = 'es'): Promise<PlantAnalysis[]> => {
-  try {
-    const content = await getChatCompletion({
-      messages: [
-        { role: "system", content: getSystemInstruction(location, profile, language) },
-        { 
-          role: "user", 
-          content: `Basado en la ubicación "${location}", identifica 5 plantas medicinales endémicas o muy comunes en la región. Devuelve un JSON con clave "plants" conteniendo un array de objetos PlantAnalysis (estilo abreviado pero con commonName, scientificName y description). Asegurate de traducir la respuesta a: ${language}`
-        }
-      ],
-      response_format: { type: "json_object" }
-    });
-
-    const data = JSON.parse(content || '{"plants": []}');
-    return data.plants || [];
-  } catch (error) {
-    console.error("Error fetching endemic plants:", error);
-    return [];
-  }
-};
-
-export const getGuardianResponse = async (message: string, guardian: any, profile: UserProfile, language: string = 'es'): Promise<string> => {
-  try {
-    const content = await getChatCompletion({
-      messages: [
-        { 
-          role: "system", 
-          content: `${getSystemInstruction(undefined, profile, language)}\n\nEres ${guardian.name}, guía botánico educativo. Responde con tono sereno y responsable.` 
-        },
-        { role: "user", content: message }
-      ]
-    });
-    const disclaimer = `\n\n*${COMPLIANCE_DISCLAIMER}*`;
-    return (content || "Los hilos de la naturaleza son complejos.") + disclaimer;
-  } catch (error) {
-    return "Mi conexión se ha nublado...";
-  }
-};
-
-export const getHerbiChatResponse = async (messages: {role: 'user' | 'assistant', content: string}[], profile: UserProfile, locationContext?: string, language: string = 'es'): Promise<string> => {
-  try {
-    const formattedMessages = messages.map(m => ({
-      role: m.role === 'assistant' ? 'assistant' as const : 'user' as const,
-      content: m.content
-    }));
-
-    const content = await getChatCompletion({
-      messages: [
-        { role: "system", content: getSystemInstruction(locationContext, profile, language) + `\nResponde en el idioma correspondiente al código: ${language}` },
-        ...formattedMessages
-      ]
-    });
-    const disclaimer = `\n\n*${COMPLIANCE_DISCLAIMER}*`;
-    return (content || "Los hilos de la naturaleza son complejos. ¿En qué más puedo ayudarte?") + disclaimer;
-  } catch (error) {
-    console.warn("Using local fallback for Herbi chat:", error);
-    const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
-    return buildFallbackHerbiReply(lastUser);
-  }
-};
-
-export const synthesizeAlchemicalFormula = async (goal: string, plant: string, vehicle: string, profile: UserProfile, language: string = 'es'): Promise<AlchemicalSynthesis & { ingredients: Ingredient[] }> => {
-  try {
-    const content = await getChatCompletion({
-      messages: [
-        { 
-          role: "system", 
-          content: `${getSystemInstruction(undefined, profile, language)}\n\nTAREA: Propón una combinación aromática o infusión tradicional de referencia siguiendo estrictamente el formato de 3 partes (ingredientes estándar de cocina, paso a paso neutro, nota legal). Estructura el JSON con las claves: formulaName, basePlant, activeCompounds (lista), extractionRatio, macerationTime, dosageInstructions, safetyCautions (lista), scientificNote, ingredients (lista de objetos con item y quantity).`
-        },
-        { 
-          role: "user", 
-          content: `Explora una combinación tradicional para el tema: "${goal}". Planta principal: ${plant}. Vehículo: ${vehicle}.`
-        }
-      ],
-      response_format: { type: "json_object" }
-    });
-
-    return JSON.parse(content || '{}');
-  } catch (error) {
-    console.warn("Using local fallback for botanical combination:", error);
-    return buildFallbackSynthesis(goal, plant, vehicle);
-  }
-};
-
-export const getBotanicalMedicalAnalysis = async (plantName: string, language: string = 'es'): Promise<BotanicalMedicalAnalysis> => {
-  try {
-    const content = await getChatCompletion({
-      messages: [
-        {
-          role: "system",
-          content: `${getSystemInstruction(undefined, undefined, language)}
-
-TAREA: Para la planta "${plantName}", genera un JSON con referencias generales de preparación tradicional e histórica basadas en las siguientes categorías:
-1. USO INTERNO: Infusiones tradicionales, Decocciones de referencia.
-2. USO EXTERNO: Referencias históricas de aromaterapia o baños aromáticos.
-3. USOS CULINARIOS Y AROMÁTICOS: Condimentos, Aromaterapia.
-
-Reglas obligatorias:
-- Si una categoría NO es viable o es peligrosa para la planta, escribe "no_aplicable" y explica la precaución en 'advertencias_seguridad'.
-- Cada preparación DEBE seguir el formato de 3 partes: (1) Encabezado e ingredientes estándar de cocina/infusión, (2) Paso a paso neutro (reunir, infusionar, reposar, colar), (3) Nota legal: "${COMPLIANCE_DISCLAIMER}".
-- Nunca calcules dosis médicas por peso, edad ni condición.
-- Responde en el idioma de código: ${language} respetando las claves JSON exactas.
-
-Formato de salida JSON requerido:
-{
-  "planta": {
-    "nombre_comun": "string",
-    "nombre_cientifico": "string",
-    "advertencias_seguridad": "string"
-  },
-  "preparaciones_disponibles": [
+export const analyzePlantByName = async (
+  plantName: string,
+  locationContext?: string,
+  profile?: UserProfile,
+  language: string = 'es',
+): Promise<PlantNameSearchResult> => {
+  const result = await callBotanicalAi<PlantNameSearchResult>(
     {
-      "categoria": "USO INTERNO" | "USO EXTERNO" | "USOS CULINARIOS Y AROMÁTICOS",
-      "tipo_metodo": "string",
-      "sintomas_que_alivia": ["string"],
-      "receta_paso_a_paso": "string",
-      "dosis_recomendada": "string",
-      "tiempo_conservacion": "string"
-    }
-  ]
-}`
-        },
-        {
-          role: "user",
-          content: `Planta escaneada a procesar: ${plantName}`
-        }
-      ],
-      response_format: { type: "json_object" }
-    });
+      action: 'identify_by_name',
+      plantName,
+      location: locationContext,
+      profile,
+      lang: language,
+    },
+    profile,
+  );
 
-    if (!content) throw new Error("No hay respuesta del motor botánico y médico");
-    return JSON.parse(content) as BotanicalMedicalAnalysis;
-  } catch (error) {
-    console.warn("Using local fallback for botanical preparations:", error);
-    const match = findPlantInCatalog(plantName) || BOTANICAL_CATALOG[0];
+  if (!result.isAmbiguous && result.analysis) {
     return {
-      planta: {
-        nombre_comun: match.commonName,
-        nombre_cientifico: match.scientificName,
-        advertencias_seguridad: (match.precautions || []).join(' ') || COMPLIANCE_DISCLAIMER,
-      },
-      preparaciones_disponibles: (match.infusionGuides || []).map((g) => ({
-        categoria: 'USO INTERNO',
-        tipo_metodo: `${g.method} tradicional de ${g.part}`,
-        sintomas_que_alivia: match.properties.slice(0, 3),
-        receta_paso_a_paso: g.detailedInstructions,
-        dosis_recomendada: g.householdMeasurement,
-        tiempo_conservacion: 'Consumir en el día (referencia culinaria).',
-      })),
+      isAmbiguous: false,
+      analysis: applyLocalSafetyGuards(result.analysis, profile),
     };
   }
+
+  return result;
 };
 
+export const searchPlantsBySymptom = async (
+  symptom: string,
+  locationContext?: string,
+  profile?: UserProfile,
+  language: string = 'es',
+): Promise<PlantAnalysis[]> => {
+  const data = await callBotanicalAi<{ plants?: PlantAnalysis[] }>(
+    {
+      action: 'search_by_purpose',
+      query: symptom,
+      location: locationContext,
+      profile,
+      lang: language,
+    },
+    profile,
+  );
+
+  const plants = Array.isArray(data?.plants) ? data.plants : [];
+  return plants.map((p) => applyLocalSafetyGuards(p, profile));
+};
+
+export const getHerbiAdvice = async (
+  _history: any[],
+  profile: UserProfile,
+  locationContext?: string,
+  language: string = 'es',
+): Promise<string> => {
+  const data = await callBotanicalAi<{ text?: string }>(
+    {
+      action: 'herbi_advice',
+      profile,
+      location: locationContext,
+      lang: language,
+    },
+    profile,
+  );
+  return data?.text || `Explora especies y sus referencias reales en PubMed y Kew Gardens.\n\n*${COMPLIANCE_DISCLAIMER}*`;
+};
+
+export const getEndemicPlants = async (
+  location: string,
+  profile: UserProfile,
+  language: string = 'es',
+): Promise<PlantAnalysis[]> => {
+  const data = await callBotanicalAi<{ plants?: PlantAnalysis[] }>(
+    {
+      action: 'endemic_plants',
+      location,
+      profile,
+      lang: language,
+    },
+    profile,
+  );
+  return Array.isArray(data?.plants) ? data.plants : [];
+};
+
+export const getGuardianResponse = async (
+  message: string,
+  guardian: any,
+  profile: UserProfile,
+  language: string = 'es',
+): Promise<string> => {
+  const data = await callBotanicalAi<{ text?: string }>(
+    {
+      action: 'guardian_chat',
+      message,
+      guardian,
+      profile,
+      lang: language,
+    },
+    profile,
+  );
+  return data?.text || `No se recibió respuesta del guía botánico.\n\n*${COMPLIANCE_DISCLAIMER}*`;
+};
+
+export const getHerbiChatResponse = async (
+  messages: { role: 'user' | 'assistant'; content: string }[],
+  profile: UserProfile,
+  locationContext?: string,
+  language: string = 'es',
+): Promise<string> => {
+  const data = await callBotanicalAi<{ text?: string }>(
+    {
+      action: 'herbi_chat',
+      messages,
+      profile,
+      location: locationContext,
+      lang: language,
+    },
+    profile,
+  );
+  return data?.text || `No se recibió respuesta.\n\n*${COMPLIANCE_DISCLAIMER}*`;
+};
+
+export const synthesizeAlchemicalFormula = async (
+  goal: string,
+  plant: string,
+  vehicle: string,
+  profile: UserProfile,
+  language: string = 'es',
+): Promise<AlchemicalSynthesis & { ingredients: Ingredient[] }> => {
+  return callBotanicalAi<AlchemicalSynthesis & { ingredients: Ingredient[] }>(
+    {
+      action: 'synthesize_formula',
+      goal,
+      plant,
+      vehicle,
+      profile,
+      lang: language,
+    },
+    profile,
+  );
+};
+
+export const getBotanicalMedicalAnalysis = async (
+  plantName: string,
+  language: string = 'es',
+): Promise<BotanicalMedicalAnalysis> => {
+  return callBotanicalAi<BotanicalMedicalAnalysis>({
+    action: 'preparations_detail',
+    plantName,
+    lang: language,
+  });
+};

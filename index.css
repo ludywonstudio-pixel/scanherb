@@ -1,3 +1,7 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 /* ScanHerb Apple HIG Design System Tokens */
 :root {
   --apple-canvas: #F5F5F7;

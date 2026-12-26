@@ -26,5 +26,13 @@
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
-  }
+  },
+  "exclude": [
+    "supabase/functions",
+    "android",
+    "ios",
+    "dist",
+    "server.ts",
+    "node_modules"
+  ]
 }

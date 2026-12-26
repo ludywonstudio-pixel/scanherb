@@ -16,56 +16,6 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    window.process = {
-      env: {
-        DEEPSEEK_API_KEY: '',
-        DEEPSEEK_BASE_URL: 'https://api.deepseek.com',
-        DEEPSEEK_CHAT_MODEL: 'deepseek-chat',
-        DEEPSEEK_VISION_MODEL: 'deepseek-chat',
-        API_KEY: '',
-        GEMINI_API_KEY: ''
-      }
-    };
-  </script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            brand: {
-              green: '#1F6F4A',
-              greenHover: '#185A3B',
-              greenSoft: '#EAF4EE',
-              gold: '#A67C2E',
-              goldSoft: '#FBF6EB',
-            },
-            apple: {
-              canvas: '#F5F5F7',
-              surface: '#FFFFFF',
-              ink: '#1D1D1F',
-              secondary: '#6E6E73',
-              tertiary: '#86868B',
-              hairline: 'rgba(0,0,0,0.08)',
-            },
-            smoke: {
-              white: '#F5F5F7',
-            }
-          },
-          fontFamily: {
-            sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', '"SF Pro Display"', 'Inter', 'system-ui', 'sans-serif'],
-            display: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Display"', 'Inter', 'system-ui', 'sans-serif'],
-            brand: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Display"', 'Inter', 'system-ui', 'sans-serif'],
-            botanical: ['"Playfair Display"', 'Georgia', 'serif'],
-          },
-          letterSpacing: {
-            brand: '-0.02em',
-          }
-        }
-      }
-    }
-  </script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;1,400;1,500&display=swap" rel="stylesheet">
   <style>
     :root {

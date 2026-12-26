@@ -1,12 +1,15 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Leaf, ArrowRight, X } from 'lucide-react';
+import { Leaf, ArrowRight, X, ShieldCheck } from 'lucide-react';
 import VerifiedPlantImage from './VerifiedPlantImage';
 
 interface Candidate {
   scientificName: string;
   commonName: string;
   description: string;
+  family?: string;
+  score?: number;
+  imageUrl?: string;
 }
 
 interface PlantCandidateSelectorProps {
@@ -17,70 +20,105 @@ interface PlantCandidateSelectorProps {
 
 const PlantCandidateSelector: React.FC<PlantCandidateSelectorProps> = ({ candidates, onSelect, onClose }) => {
   return (
-    <motion.div 
+    <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-[#4A5D50]/80 backdrop-blur-sm"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-sm"
     >
-      <motion.div 
-        initial={{ scale: 0.9, y: 20 }}
+      <motion.div
+        initial={{ scale: 0.94, y: 16 }}
         animate={{ scale: 1, y: 0 }}
-        className="w-full max-w-lg bg-[#FDFCF5] rounded-[48px] overflow-hidden shadow-2xl border-4 border-white flex flex-col max-h-[85vh]"
+        className="w-full max-w-lg bg-[#F5F5F7] rounded-[32px] overflow-hidden shadow-2xl border border-black/[0.08] flex flex-col max-h-[85vh]"
       >
-        <div className="p-8 pt-10 relative">
-          <button 
+        <div className="p-6 sm:p-8 relative bg-white border-b border-black/[0.06]">
+          <button
+            type="button"
             onClick={onClose}
-            className="absolute top-6 right-6 p-2 bg-gray-100 rounded-full text-gray-400 hover:bg-gray-200 transition-colors"
+            className="absolute top-5 right-5 w-9 h-9 bg-[#F5F5F7] rounded-full text-[#6E6E73] hover:text-[#1D1D1F] flex items-center justify-center transition-colors"
+            aria-label="Cerrar selector"
           >
-            <X size={20} />
+            <X size={18} />
           </button>
-          
-          <div className="flex flex-col items-center text-center space-y-4 mb-8">
-            <div className="w-16 h-16 bg-[#7C9082] rounded-[24px] flex items-center justify-center text-white shadow-lg rotate-3">
-              <Leaf size={32} />
+
+          <div className="flex flex-col items-center text-center space-y-3">
+            <div className="w-14 h-14 bg-[#EAF4EE] rounded-2xl flex items-center justify-center text-[#1F6F4A]">
+              <Leaf size={26} />
             </div>
             <div>
-              <h3 className="text-2xl font-black text-[#4A5D50] uppercase tracking-tighter leading-tight">Múltiples Especies</h3>
-              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[#7C9082] mt-1">El Codex ha detectado ambigüedad</p>
+              <h3 className="text-xl font-semibold text-[#1D1D1F] tracking-tight">Múltiples coincidencias</h3>
+              <p className="text-[12px] text-[#6E6E73] mt-1 max-w-sm">
+                Varias especies comparten rasgos similares. Selecciona la que mejor coincida visualmente con tu planta:
+              </p>
             </div>
-            <p className="text-xs text-gray-500 font-medium px-4">Detectamos varias especies con este nombre. Por favor, selecciona el espécimen exacto que deseas analizar:</p>
-          </div>
-
-          <div className="space-y-4 overflow-y-auto pr-2 custom-scrollbar pb-6" style={{ maxHeight: 'calc(85vh - 250px)' }}>
-            {candidates.map((candidate, idx) => (
-              <motion.button
-                key={candidate.scientificName}
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: idx * 0.1 }}
-                onClick={() => onSelect(candidate.scientificName)}
-                className="w-full text-left bg-white p-6 rounded-[32px] border-2 border-[#E8E4D9] hover:border-[#7C9082] transition-all group flex items-start gap-4"
-              >
-                <div className="shrink-0 w-14 h-14 bg-[#EAF4EE] rounded-2xl overflow-hidden border border-black/[0.06]">
-                  <VerifiedPlantImage
-                    commonName={candidate.commonName}
-                    scientificName={candidate.scientificName}
-                    alt={candidate.commonName}
-                    className="w-full h-full object-cover"
-                    iconSize={20}
-                  />
-                </div>
-                <div className="flex-1 space-y-1">
-                  <h4 className="text-[14px] font-black text-[#4A5D50] uppercase leading-none">{candidate.commonName}</h4>
-                  <p className="text-[10px] italic font-serif text-[#7C9082]">{candidate.scientificName}</p>
-                  <p className="text-[10px] text-gray-400 font-medium leading-relaxed mt-2 line-clamp-2">{candidate.description}</p>
-                </div>
-                <div className="self-center p-2 rounded-full bg-[#FDFCF5] text-[#7C9082] group-hover:bg-amber-400 group-hover:text-white transition-colors">
-                  <ArrowRight size={18} />
-                </div>
-              </motion.button>
-            ))}
           </div>
         </div>
 
-        <div className="bg-[#7C9082]/10 p-6 flex items-center justify-center">
-          <p className="text-[9px] font-black uppercase tracking-widest text-[#7C9082]">Selecciona con criterio alquímico</p>
+        <div className="p-4 sm:p-5 space-y-3 overflow-y-auto" style={{ maxHeight: 'calc(85vh - 230px)' }}>
+          {candidates.map((candidate, idx) => {
+            const pct = typeof candidate.score === 'number' && candidate.score > 0
+              ? Math.round(candidate.score * 100)
+              : null;
+
+            return (
+              <motion.button
+                key={candidate.scientificName}
+                type="button"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: idx * 0.06 }}
+                onClick={() => onSelect(candidate.scientificName)}
+                className="w-full text-left bg-white p-4 rounded-2xl border border-black/[0.07] hover:border-[#1F6F4A]/50 hover:shadow-sm transition-all group flex items-center gap-3.5"
+              >
+                <div className="shrink-0 w-16 h-16 bg-[#EAF4EE] rounded-xl overflow-hidden border border-black/[0.06]">
+                  {candidate.imageUrl ? (
+                    <img
+                      src={candidate.imageUrl}
+                      alt={candidate.commonName}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <VerifiedPlantImage
+                      commonName={candidate.commonName}
+                      scientificName={candidate.scientificName}
+                      alt={candidate.commonName}
+                      className="w-full h-full object-cover"
+                      iconSize={20}
+                    />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="text-[15px] font-semibold text-[#1D1D1F] truncate">{candidate.commonName}</h4>
+                    {pct !== null && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EAF4EE] text-[#1F6F4A] text-[11px] font-semibold shrink-0">
+                        <ShieldCheck size={11} />
+                        {pct}% Pl@ntNet
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[12px] italic botanical-font text-[#6E6E73] truncate">
+                    {candidate.scientificName}
+                    {candidate.family ? ` · ${candidate.family}` : ''}
+                  </p>
+                  {candidate.description && (
+                    <p className="text-[12px] text-[#86868B] leading-snug line-clamp-2 pt-0.5">
+                      {candidate.description}
+                    </p>
+                  )}
+                </div>
+                <div className="self-center w-8 h-8 rounded-full bg-[#F5F5F7] text-[#1F6F4A] group-hover:bg-[#1F6F4A] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
+                  <ArrowRight size={16} />
+                </div>
+              </motion.button>
+            );
+          })}
+        </div>
+
+        <div className="bg-white border-t border-black/[0.06] px-6 py-3.5 text-center">
+          <p className="text-[11px] text-[#6E6E73]">
+            Selecciona la especie que mejor coincida visualmente. Nunca ingieras una planta silvestre sin verificación profesional.
+          </p>
         </div>
       </motion.div>
     </motion.div>

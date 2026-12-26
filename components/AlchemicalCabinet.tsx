@@ -598,8 +598,38 @@ const AlchemicalCabinet: React.FC<AlchemicalCabinetProps> = ({
               className="space-y-4"
             >
               <div className="apple-card p-6 space-y-3">
-                <h2 className="text-[13px] font-semibold text-[#6E6E73]">Descripción botánica</h2>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h2 className="text-[13px] font-semibold text-[#6E6E73]">Descripción botánica</h2>
+                  {typeof analysis.plantnetScore === 'number' && analysis.plantnetScore > 0 && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#EAF4EE] text-[#1F6F4A] text-[11px] font-semibold">
+                      <ShieldCheck size={12} />
+                      {Math.round(analysis.plantnetScore * 100)}% certeza taxonómica · Pl@ntNet
+                    </span>
+                  )}
+                </div>
                 <p className="text-[15px] text-[#1D1D1F] leading-relaxed">{analysis.description}</p>
+                {analysis.organsAnalyzed && analysis.organsAnalyzed.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {analysis.organsAnalyzed.map((org, idx) => (
+                      <span
+                        key={`${org}-${idx}`}
+                        className="px-2.5 py-0.5 rounded-full bg-[#F5F5F7] text-[#6E6E73] text-[11px] font-medium"
+                      >
+                        {org === 'leaf'
+                          ? 'Hoja'
+                          : org === 'flower'
+                            ? 'Flor'
+                            : org === 'bark'
+                              ? 'Tallo / Corteza'
+                              : org === 'fruit'
+                                ? 'Fruto'
+                                : org === 'habit'
+                                  ? 'Planta completa'
+                                  : 'Auto'}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-3 border-t border-black/[0.06]">
                   <div>
                     <p className="text-[11px] text-[#86868B]">Nombre científico</p>
@@ -615,6 +645,41 @@ const AlchemicalCabinet: React.FC<AlchemicalCabinetProps> = ({
                   </div>
                 </div>
               </div>
+
+              {analysis.morphology && (
+                <div className="apple-card p-6 space-y-3">
+                  <div>
+                    <h3 className="text-[16px] font-semibold text-[#1D1D1F]">Morfología verificada</h3>
+                    <p className="text-[13px] text-[#6E6E73]">Rasgos observados en hojas, tallo y flor</p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {analysis.morphology.leaf && (
+                      <div className="p-3.5 rounded-2xl bg-[#F5F5F7] space-y-1">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#1F6F4A]">Hoja</p>
+                        <p className="text-[13px] text-[#1D1D1F] leading-relaxed">{analysis.morphology.leaf}</p>
+                      </div>
+                    )}
+                    {analysis.morphology.stem && (
+                      <div className="p-3.5 rounded-2xl bg-[#F5F5F7] space-y-1">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#1F6F4A]">Tallo / Corteza</p>
+                        <p className="text-[13px] text-[#1D1D1F] leading-relaxed">{analysis.morphology.stem}</p>
+                      </div>
+                    )}
+                    {analysis.morphology.flower && (
+                      <div className="p-3.5 rounded-2xl bg-[#F5F5F7] space-y-1">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#1F6F4A]">Flor</p>
+                        <p className="text-[13px] text-[#1D1D1F] leading-relaxed">{analysis.morphology.flower}</p>
+                      </div>
+                    )}
+                    {analysis.morphology.habit && (
+                      <div className="p-3.5 rounded-2xl bg-[#F5F5F7] space-y-1">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#1F6F4A]">Porte general</p>
+                        <p className="text-[13px] text-[#1D1D1F] leading-relaxed">{analysis.morphology.habit}</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {analysis.detailedUsage?.historical?.length ? (
                 <div className="apple-card p-6 space-y-4">

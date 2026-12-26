@@ -4,7 +4,7 @@ import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import Layout from './components/Layout';
-import PlantScanner from './components/PlantScanner';
+import PlantScanner, { ScanFeedbackBanner } from './components/PlantScanner';
 import AlchemicalCabinet from './components/AlchemicalCabinet';
 import Codex from './components/Codex';
 import SymptomFinder from './components/SymptomFinder';
@@ -14,10 +14,10 @@ import HerbiGarden from './components/HerbiGarden';
 import AlchemyCalendar from './components/AlchemyCalendar';
 import AlchemicalSynthesizer from './components/AlchemicalSynthesizer';
 import Toast, { ToastMessage, ToastType } from './components/Toast';
-import { ViewType, HistoryItem, PlantAnalysis, FavoriteCategory, UserProfile, AlchemicalSynthesis, Ingredient } from './types';
+import { ViewType, HistoryItem, PlantAnalysis, FavoriteCategory, UserProfile, AlchemicalSynthesis, Ingredient, CapturedPlantPhoto, ScanQuotaStatus } from './types';
 import Profile from './components/Profile';
 import SafetyGuardian from './components/SafetyGuardian';
-import { analyzePlantImage, analyzePlantByName, PlantNameSearchResult } from './services/aiService';
+import { analyzePlantImage, identifyPlantMultiOrgan, analyzePlantByName, fetchScanQuota, PlantNameSearchResult, PlantScanError } from './services/aiService';
 import { initRevenueCat, getSubscriptionStatus, purchasePremium, ScanHerbPlan } from './services/paymentService';
 import AppSecConsent from './components/AppSecConsent';
 import PlantCandidateSelector from './components/PlantCandidateSelector';
@@ -77,6 +77,8 @@ const App: React.FC = () => {
   const [showAuth, setShowAuth] = useState(false);
   const [session, setSession] = useState<any>(null);
   const [candidates, setCandidates] = useState<PlantNameSearchResult['candidates']>([]);
+  const [scanQuota, setScanQuota] = useState<ScanQuotaStatus | null>(null);
+  const [scanFeedback, setScanFeedback] = useState<ScanFeedbackBanner | null>(null);
   
   const [newGoal, setNewGoal] = useState('');
 
@@ -111,16 +113,24 @@ const App: React.FC = () => {
     try {
       const status = await purchasePremium(plan);
       if (status === 'premium') {
+        const tierMap: Record<typeof plan, UserProfile['planTier']> = {
+          monthly: 'pro_monthly',
+          annual: 'pro_annual',
+          family: 'pro_family',
+          founder: 'founder',
+        };
         setUserProfile((prev) =>
           prev
             ? {
                 ...prev,
                 subscriptionStatus: 'premium',
+                planTier: tierMap[plan],
                 karma: prev.karma + (plan === 'annual' || plan === 'founder' ? 1000 : 200),
               }
             : null
         );
         setShowPricing(false);
+        setScanFeedback(null);
         addToast('¡Suscripción ScanHerb Pro Activada!', 'success');
       }
     } catch (e: any) {
@@ -201,6 +211,13 @@ const App: React.FC = () => {
       syncToCloud();
     }
   }, [userProfile, history, session, isLoadingProfile]);
+
+  useEffect(() => {
+    if (!userProfile || isLoadingProfile) return;
+    fetchScanQuota(userProfile).then((q) => {
+      if (q) setScanQuota(q);
+    });
+  }, [userProfile?.subscriptionStatus, userProfile?.planTier, session?.user?.id, isLoadingProfile]);
 
   const saveToLocal = () => {
     if (!userProfile) return;
@@ -366,10 +383,86 @@ const App: React.FC = () => {
     await handleNameSearch(scientificName);
   };
 
+  const handleIdentifyMultiOrgan = async (photos: CapturedPlantPhoto[]) => {
+    const controller = new AbortController();
+    setAbortController(controller);
+    setIsAnalyzing(true);
+    setScanFeedback(null);
+    setCandidates([]);
+    setTempImage(photos[0]?.previewUrl || null);
+    try {
+      const res = await identifyPlantMultiOrgan(photos, {
+        locationContext: userLocation,
+        profile: userProfile || undefined,
+        language: i18n.language,
+      });
+      if (controller.signal.aborted) return;
+
+      if (res.quota) setScanQuota(res.quota);
+
+      if (res.status === 'identified' && res.analysis) {
+        setSelectedAnalysis(res.analysis);
+        return;
+      }
+
+      if (res.status === 'ambiguous' && res.candidates?.length) {
+        setCandidates(res.candidates);
+        return;
+      }
+
+      if (res.status === 'low_confidence') {
+        setScanFeedback({
+          type: 'LOW_CONFIDENCE',
+          message:
+            res.message ||
+            'La certeza es muy baja para confirmar la especie. Añade una vista más nítida de la hoja o flor.',
+          topScore: res.topScore,
+        });
+        return;
+      }
+
+      if (res.status === 'not_a_plant') {
+        setScanFeedback({
+          type: 'NOT_A_PLANT',
+          message:
+            res.message ||
+            'No se detectó una planta reconocible. Intenta con buena luz natural y enfoque cercano.',
+        });
+      }
+    } catch (error: any) {
+      if (error?.name === 'AbortError') return;
+      console.error('Multi-organ identification error:', error);
+
+      if (error instanceof PlantScanError) {
+        if (error.quota) setScanQuota(error.quota);
+        setScanFeedback({
+          type: error.code,
+          message: error.message,
+          topScore: error.topScore,
+        });
+        if (error.code === 'QUOTA_EXCEEDED') {
+          addToast(error.message, 'info', 'Ver planes', () => setShowPricing(true));
+        } else {
+          addToast(error.message, 'error');
+        }
+      } else {
+        const msg = error?.message || 'No se pudo completar el análisis botánico.';
+        setScanFeedback({ type: 'UPSTREAM_ERROR', message: msg });
+        addToast(msg, 'error');
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsAnalyzing(false);
+        setAbortController(null);
+      }
+    }
+  };
+
   const handleIdentify = async (base64: string) => {
     const controller = new AbortController();
     setAbortController(controller);
     setIsAnalyzing(true);
+    setScanFeedback(null);
     setTempImage(`data:image/jpeg;base64,${base64}`);
     try {
       const result = await analyzePlantImage(base64, userLocation, userProfile || undefined, i18n.language);
@@ -377,24 +470,25 @@ const App: React.FC = () => {
         setSelectedAnalysis(result);
       }
     } catch (error: any) {
-      if (error.name === 'AbortError') {
+      if (error?.name === 'AbortError') {
         console.log('Identification cancelled by user');
         return;
       }
       console.error("Identification error:", error);
-      
-      // Professional Error Handling for Edge Cases
-      let professionalMessage = t('error.generic_ai', "La firma molecular es compleja. Revisa la iluminación y reintenta.");
-      
-      if (error.message.includes('401') || error.message.includes('clave')) {
-        professionalMessage = t('error.api_key', "El enlace con el Gran Codex se ha interrumpido (API Key Error).");
-      } else if (error.message.includes('formato') || error.message.includes('parse')) {
-        professionalMessage = t('error.vision_obscure', "El espécimen está nublado. Captura una nueva imagen con luz natural.");
-      } else if (error.message.includes('Gemini')) {
-        professionalMessage = t('error.service_overload', "Alta carga en los servidores de alquimia. Reintenta en unos momentos.");
-      }
 
-      addToast(professionalMessage, 'error');
+      if (error instanceof PlantScanError) {
+        if (error.quota) setScanQuota(error.quota);
+        setScanFeedback({
+          type: error.code,
+          message: error.message,
+          topScore: error.topScore,
+        });
+        addToast(error.message, error.code === 'QUOTA_EXCEEDED' ? 'info' : 'error');
+      } else {
+        const msg = error?.message || 'No se pudo completar la identificación. Revisa la luz e inténtalo nuevamente.';
+        setScanFeedback({ type: 'UPSTREAM_ERROR', message: msg });
+        addToast(msg, 'error');
+      }
     } finally {
       if (!controller.signal.aborted) {
         setIsAnalyzing(false);
@@ -657,12 +751,16 @@ const App: React.FC = () => {
           <motion.div {...pageVariants}>
             <PlantScanner 
               onImageCapture={handleIdentify} 
+              onMultiOrganCapture={handleIdentifyMultiOrgan}
               onNameSearch={handleNameSearch}
               isProcessing={false} 
               onCancel={handleCancelIdentify}
               userProfile={userProfile!}
               onUpdateProfile={setUserProfile}
               setShowPricing={() => setShowPricing(true)}
+              scanQuota={scanQuota}
+              scanFeedback={scanFeedback}
+              onClearFeedback={() => setScanFeedback(null)}
             />
           </motion.div>
         } />

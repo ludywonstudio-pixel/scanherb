@@ -151,11 +151,66 @@ export interface AlternativeApplication {
   edibleStatus?: 'Comestible' | 'Uso Tópico' | 'Tóxico' | 'Uso Medicinal Estricto';
 }
 
+export type PlantOrgan = 'leaf' | 'flower' | 'bark' | 'fruit' | 'habit' | 'auto';
+
+export interface CapturedPlantPhoto {
+  id: string;
+  organ: PlantOrgan;
+  previewUrl: string;
+  blob: Blob;
+}
+
+export interface PlantMorphology {
+  leaf: string;
+  stem: string;
+  flower: string;
+  habit?: string;
+}
+
+export interface ScanQuotaStatus {
+  allowed: boolean;
+  remaining: number | null;
+  daily_limit: number | null;
+  daily_used: number;
+  monthly_used?: number;
+  plan_tier: 'free' | 'pro_monthly' | 'pro_annual' | 'pro_family' | 'founder';
+  is_unlimited: boolean;
+  reset_at?: string;
+}
+
+export interface PlantIdentifyCandidate {
+  scientificName: string;
+  commonName: string;
+  commonNames?: string[];
+  family?: string;
+  genus?: string;
+  score?: number;
+  description: string;
+  imageUrl?: string;
+}
+
+export interface PlantIdentifyResponse {
+  status: 'identified' | 'ambiguous' | 'low_confidence' | 'not_a_plant' | 'quota_exceeded';
+  code?: string;
+  message?: string;
+  cached?: boolean;
+  topScore?: number;
+  candidates?: PlantIdentifyCandidate[];
+  analysis?: PlantAnalysis;
+  quota?: ScanQuotaStatus | null;
+}
+
 export interface PlantAnalysis {
   scientificName: string;
   commonName: string;
   family: string;
+  genus?: string;
   description: string;
+  morphology?: PlantMorphology;
+  plantnetScore?: number;
+  organsAnalyzed?: PlantOrgan[];
+  verifiedImageUrl?: string;
+  cachedFromCatalog?: boolean;
   properties: string[];
   ethnobotanicalProperties: string[];
   ethnobotanicalDetails?: EthnobotanicalDetail[];
@@ -353,6 +408,7 @@ export interface UserProfile {
   activeWorkshops?: AlternativeWorkshop[];
   lastHerbiGiftTime?: number;
   subscriptionStatus: 'free' | 'premium';
+  planTier?: 'free' | 'pro_monthly' | 'pro_annual' | 'pro_family' | 'founder';
   dailyEnergyLevel?: string;
   sleepQuality?: string;
   locationContext?: {
