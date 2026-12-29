@@ -154,7 +154,7 @@ const Profile: React.FC<ProfileProps> = ({
           <div>
             <h3 className="text-[16px] font-semibold">ScanHerb Pro</h3>
             <p className="text-[13px] text-white/75">
-              Sin anuncios • Mensual, Anual, Familiar y Founder ($99.00)
+              Sin anuncios • Mensual ($4.99) y Anual ($39.99)
             </p>
           </div>
         </div>

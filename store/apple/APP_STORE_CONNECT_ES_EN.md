@@ -32,8 +32,6 @@
 |---|---|---|---|
 | Mensual | `scanherb_pro_monthly` | Auto-Renewable Subscription (1 month) | `$4.99` |
 | Anual | `scanherb_pro_annual` | Auto-Renewable Subscription (1 year) | `$39.99` |
-| Familiar | `scanherb_pro_family` | Auto-Renewable Subscription (1 year, Family Sharing) | `$59.99` |
-| Founder | `scanherb_pro_founder` | Non-Consumable | `$99.00` |
 
 ## App Privacy Nutrition Labels
 - **Tracking:** **No** (`NSPrivacyTracking = false` en `PrivacyInfo.xcprivacy`).

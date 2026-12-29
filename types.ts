@@ -173,7 +173,7 @@ export interface ScanQuotaStatus {
   daily_limit: number | null;
   daily_used: number;
   monthly_used?: number;
-  plan_tier: 'free' | 'pro_monthly' | 'pro_annual' | 'pro_family' | 'founder';
+  plan_tier: 'free' | 'pro_monthly' | 'pro_annual';
   is_unlimited: boolean;
   reset_at?: string;
 }
@@ -408,7 +408,7 @@ export interface UserProfile {
   activeWorkshops?: AlternativeWorkshop[];
   lastHerbiGiftTime?: number;
   subscriptionStatus: 'free' | 'premium';
-  planTier?: 'free' | 'pro_monthly' | 'pro_annual' | 'pro_family' | 'founder';
+  planTier?: 'free' | 'pro_monthly' | 'pro_annual';
   dailyEnergyLevel?: string;
   sleepQuality?: string;
   locationContext?: {

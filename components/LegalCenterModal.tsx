@@ -131,8 +131,7 @@ const LegalCenterModal: React.FC<LegalCenterModalProps> = ({
                 Todas las compras de ScanHerb Pro se procesan exclusivamente mediante <strong className="text-[#1D1D1F]">Google Play Billing</strong> a través de RevenueCat. ScanHerb nunca solicita ni almacena números de tarjeta, fechas de vencimiento ni códigos CVV dentro de la aplicación.
               </p>
               <ul className="space-y-2 list-disc list-inside text-[#6E6E73]">
-                <li><strong className="text-[#1D1D1F]">Planes con renovación automática:</strong> Mensual ($4.99 USD/mes), Anual ($39.99 USD/año) y Familiar ($59.99 USD/año). Se renuevan automáticamente salvo cancelación previa en Google Play.</li>
-                <li><strong className="text-[#1D1D1F]">Plan Founder ($99.00 USD):</strong> pago único sin renovaciones recurrentes. Otorga acceso a ScanHerb Pro sujeto a los Términos de Uso y a la vigencia operativa activa del servicio.</li>
+                <li><strong className="text-[#1D1D1F]">Planes con renovación automática:</strong> Mensual ($4.99 USD/mes) y Anual ($39.99 USD/año). Se renuevan automáticamente salvo cancelación previa en Google Play.</li>
                 <li><strong className="text-[#1D1D1F]">Cancelación y reembolsos:</strong> gestiona o cancela tu suscripción en cualquier momento desde <em>Google Play → Pagos y suscripciones</em>. Los reembolsos se rigen por las políticas oficiales de Google Play.</li>
               </ul>
             </div>

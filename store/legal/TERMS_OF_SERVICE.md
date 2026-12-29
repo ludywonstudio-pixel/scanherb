@@ -7,8 +7,6 @@
 ## Planes ScanHerb Pro (Google Play Billing / Apple In-App Purchase)
 - **Mensual:** $4.99 USD/mes (renovación automática).
 - **Anual:** $39.99 USD/año (renovación automática).
-- **Familiar:** $59.99 USD/año (renovación automática, hasta 5 perfiles según soporte de tienda).
-- **Founder:** $99.00 USD (pago único sin renovaciones recurrentes, sujeto a estos Términos y vigencia activa del servicio).
 
 Cancelaciones y reembolsos gestionados directamente desde Google Play o App Store.
 

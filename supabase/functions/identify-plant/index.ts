@@ -30,12 +30,7 @@ function uint8ToBase64(bytes: Uint8Array): string {
 }
 
 function sanitizePlanTier(value: string | null | undefined): string {
-  if (
-    value === 'pro_monthly' ||
-    value === 'pro_annual' ||
-    value === 'pro_family' ||
-    value === 'founder'
-  ) {
+  if (value === 'pro_monthly' || value === 'pro_annual') {
     return value;
   }
   return 'free';
@@ -152,8 +147,8 @@ Deno.serve(async (req: Request) => {
           code: 'QUOTA_EXCEEDED',
           status: 'quota_exceeded',
           message: lang === 'en'
-            ? 'You reached your 3 free scans for today. Upgrade to ScanHerb Pro or Founder for unlimited scans.'
-            : 'Alcanzaste tus 3 escaneos gratis de hoy. Pásate a ScanHerb Pro o Founder para escaneos ilimitados.',
+            ? 'You reached your 3 free scans for today. Upgrade to ScanHerb Pro for unlimited scans.'
+            : 'Alcanzaste tus 3 escaneos gratis de hoy. Pásate a ScanHerb Pro para escaneos ilimitados.',
           quota: preQuota,
         },
         429,
@@ -306,8 +301,8 @@ Deno.serve(async (req: Request) => {
           code: 'QUOTA_EXCEEDED',
           status: 'quota_exceeded',
           message: lang === 'en'
-            ? 'You reached your 3 free scans for today. Upgrade to ScanHerb Pro or Founder for unlimited scans.'
-            : 'Alcanzaste tus 3 escaneos gratis de hoy. Pásate a ScanHerb Pro o Founder para escaneos ilimitados.',
+            ? 'You reached your 3 free scans for today. Upgrade to ScanHerb Pro for unlimited scans.'
+            : 'Alcanzaste tus 3 escaneos gratis de hoy. Pásate a ScanHerb Pro para escaneos ilimitados.',
           quota: consumedQuota,
         },
         429,

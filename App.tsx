@@ -37,7 +37,16 @@ const crypt = (text: string, key: string) => {
   ).join('');
 };
 
-const checkDailyStreak = (profile: UserProfile): UserProfile => {
+const normalizeLegacyPlanTier = (profile: UserProfile): UserProfile => {
+  const rawTier = (profile as any)?.planTier;
+  if (rawTier === 'pro_family' || rawTier === 'founder') {
+    return { ...profile, subscriptionStatus: 'premium', planTier: 'pro_annual' };
+  }
+  return profile;
+};
+
+const checkDailyStreak = (rawProfile: UserProfile): UserProfile => {
+  const profile = normalizeLegacyPlanTier(rawProfile);
   const now = new Date();
   const lastActiveDate = profile.lastActive ? new Date(profile.lastActive) : null;
   
@@ -107,17 +116,15 @@ const App: React.FC = () => {
     }
   };
 
-  const handleUpgrade = async (plan: 'monthly' | 'annual' | 'family' | 'founder') => {
+  const handleUpgrade = async (plan: ScanHerbPlan) => {
     if (!userProfile) return;
 
     try {
       const status = await purchasePremium(plan);
       if (status === 'premium') {
-        const tierMap: Record<typeof plan, UserProfile['planTier']> = {
+        const tierMap: Record<ScanHerbPlan, UserProfile['planTier']> = {
           monthly: 'pro_monthly',
           annual: 'pro_annual',
-          family: 'pro_family',
-          founder: 'founder',
         };
         setUserProfile((prev) =>
           prev
@@ -125,7 +132,7 @@ const App: React.FC = () => {
                 ...prev,
                 subscriptionStatus: 'premium',
                 planTier: tierMap[plan],
-                karma: prev.karma + (plan === 'annual' || plan === 'founder' ? 1000 : 200),
+                karma: prev.karma + (plan === 'annual' ? 1000 : 200),
               }
             : null
         );
@@ -632,7 +639,8 @@ const App: React.FC = () => {
                   ? {
                       ...prev,
                       subscriptionStatus: 'premium',
-                      karma: prev.karma + (selectedPlan === 'annual' || selectedPlan === 'founder' ? 1000 : 200),
+                      planTier: selectedPlan === 'annual' ? 'pro_annual' : 'pro_monthly',
+                      karma: prev.karma + (selectedPlan === 'annual' ? 1000 : 200),
                     }
                   : null
               );

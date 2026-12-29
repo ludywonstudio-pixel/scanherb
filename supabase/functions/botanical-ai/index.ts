@@ -17,12 +17,7 @@ import {
 const GEMINI_MODEL = 'gemini-2.5-flash';
 
 function sanitizePlanTier(value: string | null | undefined): string {
-  if (
-    value === 'pro_monthly' ||
-    value === 'pro_annual' ||
-    value === 'pro_family' ||
-    value === 'founder'
-  ) {
+  if (value === 'pro_monthly' || value === 'pro_annual') {
     return value;
   }
   return 'free';

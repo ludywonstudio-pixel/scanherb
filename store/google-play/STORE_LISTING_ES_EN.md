@@ -36,8 +36,6 @@ ScanHerb es tu guía educativa y cultural de **Inteligencia Botánica** diseñad
 Gestionado exclusivamente mediante Google Play Billing:
 • **Mensual:** $4.99 USD/mes
 • **Anual:** $39.99 USD/año
-• **Familiar:** $59.99 USD/año
-• **Founder:** $99.00 USD (pago único sin renovaciones)
 
 **Aviso importante:** ScanHerb es una herramienta educativa, cultural y de bienestar general. La información proporcionada por la IA no constituye consejo médico, diagnóstico, prescripción ni tratamiento profesional. La IA puede cometer errores al identificar plantas. Verifica siempre cualquier especie silvestre con un experto calificado y consulta a un profesional de la salud ante alergias, embarazo, lactancia o medicamentos.
 
@@ -67,6 +65,6 @@ ScanHerb is your educational and cultural **Botanical Intelligence** companion f
 • Alchemy diary to track macerations, generate printable PNG jar labels, and save personal tasting notes.
 
 **ScanHerb Pro (Ad-Free)**
-Billed exclusively via Google Play Billing: Monthly ($4.99 USD), Annual ($39.99 USD), Family ($59.99 USD), and Founder ($99.00 USD one-time).
+Billed exclusively via Google Play Billing: Monthly ($4.99 USD) and Annual ($39.99 USD).
 
 **Important notice:** ScanHerb is an educational, cultural, and general wellness tool. AI-generated information is not medical advice, diagnosis, prescription, or professional treatment. Always verify wild plants with a qualified expert and consult a healthcare professional before use.

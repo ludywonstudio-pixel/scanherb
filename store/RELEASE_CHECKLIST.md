@@ -3,7 +3,7 @@
 ## Antes de enviar (común)
 - [ ] Publicar `public/privacy.html` en `https://scanherb.com/privacy.html` y `public/terms.html` en `https://scanherb.com/terms.html`.
 - [ ] Configurar `VITE_REVENUECAT_PUBLIC_SDK_KEY`, `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` en entorno de build / GitHub Secrets.
-- [ ] Crear productos `scanherb_pro_monthly` ($4.99), `scanherb_pro_annual` ($39.99), `scanherb_pro_family` ($59.99) y `scanherb_pro_founder` ($99.00) y vincularlos al entitlement `premium` en RevenueCat.
+- [ ] Crear productos `scanherb_pro_monthly` ($4.99) y `scanherb_pro_annual` ($39.99) y vincularlos al entitlement `premium` en RevenueCat.
 - [ ] Ejecutar capturas reales de la app (teléfono + tablet) mostrando Escáner, Ficha verificada, Preparaciones, Calculadora dual, Diario de Alquimia y Centro Legal.
 - [ ] Ejecutar `npm test` y confirmar 100% en verde.
 

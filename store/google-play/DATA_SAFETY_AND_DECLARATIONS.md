@@ -22,8 +22,6 @@
 |---|---|---|---|
 | Mensual | `scanherb_pro_monthly` | Suscripción mensual | `$4.99` |
 | Anual | `scanherb_pro_annual` | Suscripción anual | `$39.99` |
-| Familiar | `scanherb_pro_family` | Suscripción anual | `$59.99` |
-| Founder | `scanherb_pro_founder` | Compra única (Non-consumable) | `$99.00` |
 
 Entitlement en RevenueCat: **`premium`**.
 Configurar variable de entorno `VITE_REVENUECAT_PUBLIC_SDK_KEY` antes de generar el build de producción.

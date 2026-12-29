@@ -37,7 +37,7 @@ export const getSubscriptionStatus = async () => {
   return 'free';
 };
 
-export type ScanHerbPlan = 'monthly' | 'annual' | 'family' | 'founder';
+export type ScanHerbPlan = 'monthly' | 'annual';
 
 export const purchasePremium = async (plan: ScanHerbPlan = 'annual') => {
   if (!purchases) {

@@ -19,6 +19,25 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Free runner disk space
+        run: |
+          echo "=== Disk usage BEFORE cleanup ==="
+          df -h
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android/sdk/ndk \
+            /usr/local/lib/android/sdk/system-images \
+            /usr/local/lib/android/sdk/emulator \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/share/swift \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL || true
+          sudo apt-get clean || true
+          docker system prune -af || true
+          echo "=== Disk usage AFTER cleanup ==="
+          df -h
+
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -47,6 +66,9 @@ jobs:
 
       - run: npx cap sync android
 
+      - name: Remove temporary web dist after Capacitor sync
+        run: rm -rf dist
+
       - name: Decode upload keystore (if configured)
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -62,24 +84,33 @@ jobs:
       - name: Build Android APK and App Bundle (.aab)
         working-directory: android
         env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx2048m -Dorg.gradle.daemon=false -Dorg.gradle.caching=false"
           SCANHERB_KEYSTORE_PASSWORD: ${{ secrets.SCANHERB_KEYSTORE_PASSWORD }}
           SCANHERB_KEY_ALIAS: ${{ secrets.SCANHERB_KEY_ALIAS }}
           SCANHERB_KEY_PASSWORD: ${{ secrets.SCANHERB_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug assembleRelease bundleRelease --no-daemon
+          mkdir -p ../release-outputs
 
-      - name: Collect release outputs
-        run: |
-          mkdir -p release-outputs
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-outputs/ScanHerb-debug.apk
-          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk release-outputs/ScanHerb-release.apk
-          elif [ -f android/app/build/outputs/apk/release/app-release-unsigned.apk ]; then
-            cp android/app/build/outputs/apk/release/app-release-unsigned.apk release-outputs/ScanHerb-release-unsigned.apk
+          echo "=== Stage 1: assembleDebug ==="
+          ./gradlew assembleDebug --no-daemon --no-build-cache
+          cp app/build/outputs/apk/debug/app-debug.apk ../release-outputs/ScanHerb-debug.apk
+
+          echo "=== Cleaning debug intermediates to reduce peak disk ==="
+          rm -rf app/build/intermediates app/build/tmp
+
+          echo "=== Stage 2: assembleRelease + bundleRelease ==="
+          ./gradlew assembleRelease bundleRelease --no-daemon --no-build-cache
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk ../release-outputs/ScanHerb-release.apk
+          elif [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
+            cp app/build/outputs/apk/release/app-release-unsigned.apk ../release-outputs/ScanHerb-release-unsigned.apk
           fi
-          cp android/app/build/outputs/bundle/release/app-release.aab release-outputs/ScanHerb-release.aab
-          ls -lh release-outputs
+          cp app/build/outputs/bundle/release/app-release.aab ../release-outputs/ScanHerb-release.aab
+
+          echo "=== Disk usage & Release outputs ==="
+          df -h
+          ls -lh ../release-outputs
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

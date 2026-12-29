@@ -133,7 +133,7 @@ create table if not exists public.user_quotas (
   quota_key text primary key,
   user_id uuid unique references auth.users(id) on delete cascade,
   plan_tier text not null default 'free'
-    check (plan_tier in ('free', 'pro_monthly', 'pro_annual', 'pro_family', 'founder')),
+    check (plan_tier in ('free', 'pro_monthly', 'pro_annual')),
   daily_scans_used int not null default 0,
   monthly_scans_used int not null default 0,
   daily_limit int default 3,
@@ -162,7 +162,7 @@ returns boolean
 language sql
 immutable
 as $$
-  select coalesce(p_plan_tier, 'free') in ('pro_monthly', 'pro_annual', 'pro_family', 'founder');
+  select coalesce(p_plan_tier, 'free') in ('pro_monthly', 'pro_annual');
 $$;
 
 create or replace function public.get_scan_quota(
@@ -191,7 +191,7 @@ begin
 
   if not found then
     v_effective_plan := case
-      when p_plan_tier in ('free', 'pro_monthly', 'pro_annual', 'pro_family', 'founder') then p_plan_tier
+      when p_plan_tier in ('free', 'pro_monthly', 'pro_annual') then p_plan_tier
       else 'free'
     end;
     v_is_unlimited := public.is_unlimited_plan(v_effective_plan);
@@ -211,7 +211,7 @@ begin
 
   if public.is_unlimited_plan(v_row.plan_tier) then
     v_effective_plan := v_row.plan_tier;
-  elsif p_plan_tier in ('pro_monthly', 'pro_annual', 'pro_family', 'founder') then
+  elsif p_plan_tier in ('pro_monthly', 'pro_annual') then
     v_effective_plan := p_plan_tier;
   else
     v_effective_plan := v_row.plan_tier;
@@ -254,7 +254,7 @@ declare
   v_month text := to_char(current_date, 'YYYY-MM');
   v_reset_at timestamptz := date_trunc('day', now() + interval '1 day');
   v_safe_plan text := case
-    when p_plan_tier in ('free', 'pro_monthly', 'pro_annual', 'pro_family', 'founder') then p_plan_tier
+    when p_plan_tier in ('free', 'pro_monthly', 'pro_annual') then p_plan_tier
     else 'free'
   end;
 begin

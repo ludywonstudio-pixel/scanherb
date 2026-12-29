@@ -55,14 +55,9 @@ const COMPLIANCE_DISCLAIMER =
 
 const resolveEffectivePlanTier = (
   profile?: UserProfile,
-): 'free' | 'pro_monthly' | 'pro_annual' | 'pro_family' | 'founder' => {
+): 'free' | 'pro_monthly' | 'pro_annual' => {
   if (!profile) return 'free';
-  if (
-    profile.planTier === 'pro_monthly' ||
-    profile.planTier === 'pro_annual' ||
-    profile.planTier === 'pro_family' ||
-    profile.planTier === 'founder'
-  ) {
+  if (profile.planTier === 'pro_monthly' || profile.planTier === 'pro_annual') {
     return profile.planTier;
   }
   return profile.subscriptionStatus === 'premium' ? 'pro_monthly' : 'free';
@@ -253,7 +248,7 @@ export const identifyPlantMultiOrgan = async (
     throw new PlantScanError(
       'QUOTA_EXCEEDED',
       data?.message ||
-        'Alcanzaste tus 3 escaneos gratis de hoy. Pásate a ScanHerb Pro o Founder para escaneos ilimitados.',
+        'Alcanzaste tus 3 escaneos gratis de hoy. Pásate a ScanHerb Pro para escaneos ilimitados.',
       { quota: data?.quota ?? null },
     );
   }

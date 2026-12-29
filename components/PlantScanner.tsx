@@ -594,7 +594,7 @@ const PlantScanner: React.FC<PlantScannerProps> = ({
                     onClick={() => setShowPricing(true)}
                     className="px-3.5 py-1.5 rounded-full bg-[#1F6F4A] text-white text-[12px] font-semibold"
                   >
-                    Ver ScanHerb Pro y Founder
+                    Ver ScanHerb Pro
                   </button>
                 )}
                 {(scanFeedback.type === 'LOW_CONFIDENCE' || scanFeedback.type === 'NOT_A_PLANT') && (
